@@ -1,0 +1,49 @@
+name: Build GuitarMidi VST3 (Windows)
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Localizar CMakeLists.txt
+        shell: pwsh
+        run: |
+          $f = Get-ChildItem -Path . -Filter CMakeLists.txt -Recurse -Depth 2 | Select-Object -First 1
+          if (-not $f) { throw "No se encontro CMakeLists.txt en el repositorio" }
+          "SRC_DIR=$($f.DirectoryName)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          Write-Host "Proyecto en: $($f.DirectoryName)"
+
+      - name: Configurar
+        run: cmake -S "$env:SRC_DIR" -B build
+
+      - name: Compilar (Release)
+        run: cmake --build build --config Release --parallel
+
+      - name: Empaquetar
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item -Recurse "build/GuitarMidi_artefacts/Release/VST3/GuitarMidi.vst3" "dist/GuitarMidi.vst3"
+          Compress-Archive -Path "dist/GuitarMidi.vst3" -DestinationPath "GuitarMidi-VST3-Windows.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GuitarMidi-VST3-Windows
+          path: GuitarMidi-VST3-Windows.zip
+
+      - name: Publicar release (solo con tag v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: GuitarMidi-VST3-Windows.zip
